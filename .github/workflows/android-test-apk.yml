@@ -1,0 +1,60 @@
+# Builds an installable Android test app (APK) on GitHub's free servers
+# every time code is pushed to main, and publishes it on the Releases page.
+name: Android test APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Generate the native Android project
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: 1
+
+      - name: Build the APK
+        working-directory: android
+        # arm64 covers practically all Android phones from the last 8+ years and keeps the build fast.
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+
+      - name: Name the file
+        run: cp android/app/build/outputs/apk/release/app-release.apk TribeMate-test.apk
+
+      - name: Publish on the Releases page
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-build-${{ github.run_number }}
+          name: TribeMate test build ${{ github.run_number }}
+          prerelease: true
+          files: TribeMate-test.apk
+          body: |
+            Test version of TribeMate for Android phones.
+            On your phone: tap TribeMate-test.apk below, download it, open it, and allow "Install unknown apps" when asked.
+            SMS codes are in test mode — use 123456.
